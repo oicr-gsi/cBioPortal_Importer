@@ -1429,7 +1429,7 @@ def extract_fusion(fusion_file):
 
 def concatenate_fusion_files(data, outputfile):
     '''
-    (str, str) -> None
+    (str, str) -> str
     
     Concatenates all the fusion files into a text outputfile.
     Returns the path to the concatenated file or the empty string if there is no data files    
@@ -1516,7 +1516,7 @@ def concatenate_fusion_files(data, outputfile):
 
 def concatenate_hmf_fusion_files(data, outputfile):
     '''
-    (str, str) -> None
+    (str, str) -> str
     
     Concatenates all the fusion files into a text outputfile.
     Returns the path to the concatenated file or the empty string if there is no data files    
@@ -1539,15 +1539,15 @@ def concatenate_hmf_fusion_files(data, outputfile):
                     fusionfiles.append(file)
     
     if fusionfiles:
+        concatenated_file = outputfile
+        
         # get the fusion file header
         infile = open(fusionfiles[0])
         header = infile.readline().rstrip().split('\t')
         infile.close()
-        
         # write header to outputfile
         newfile = open(outputfile, 'w')
         newfile.write('\t'.join(header) + '\n')
-        
         for i in range(len(fusionfiles)):
             file = fusionfiles[i]
             # extract data from file
@@ -1560,8 +1560,10 @@ def concatenate_hmf_fusion_files(data, outputfile):
                 newfile.write(j + '\n')
         newfile.close()
         
-    return outputfile
-
+    else:
+        concatenated_file = ''
+        
+    return concatenated_file
     
 
 def list_samples_with_expression(data):
@@ -1894,6 +1896,8 @@ def concatenate_maf_files(data, outputfile):
                         # write to outputfile
                         newfile.write('\t'.join(line))
             infile.close() 
+        newfile.close()
+    
     else:
         concatenated_file = ''
     
