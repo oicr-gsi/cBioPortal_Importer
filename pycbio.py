@@ -25,6 +25,7 @@ from rpy2.robjects import pandas2ri
 from rpy2.robjects.packages import importr
 from rpy2.robjects.conversion import localconverter
 from scipy.stats import zscore
+from pathlib import Path
 
 pd.DataFrame.iteritems = pd.DataFrame.items
 
@@ -117,12 +118,15 @@ def convert_purple_to_seg(somatic_file, purity, ploidy, sample_name):
     
     L = [['ID', 'chrom', 'loc.start', 'loc.end', 'num.mark', 'seg.mean']]
     
+    # determine separator
+    separator = determine_separator(somatic_file)
+        
     infile = open(somatic_file)
-    header = infile.readline().rstrip().split('\t')
+    header = infile.readline().rstrip().split(separator)
     for line in infile:
         line = line.rstrip()
         if line:
-            line = line.split('\t')
+            line = line.split(separator)
             # remove records when bafcount is 0
             if int(line[header.index('bafCount')]) != 0:
                 # compute seg.mean       
@@ -1246,6 +1250,8 @@ def concatenate_seg_files(data, outputfile):
         # concatenate segmentation files
         for i in range(len(segfiles)):
             file = segfiles[i]
+            # determine column separator
+            separator = determine_separator(file)
             sample = samples[i]
             # get content of seg file
             infile = open(file)
@@ -1257,7 +1263,7 @@ def concatenate_seg_files(data, outputfile):
             content.pop(0)
             # replace ID field with sample name
             for j in range(len(content)):
-                content[j] = content[j].split('\t')
+                content[j] = content[j].split(separator)
                 content[j][0] = samples[i]
                 content[j] = '\t'.join(content[j])
             # write content of seg file to concatenated file
@@ -1378,8 +1384,10 @@ def get_fusfiles_header(fusfiles, samples):
         # check that fusion file has data
         if check_fusion_data(file):
             D[sample] = []
+            # determine column separator
+            separator = determine_separator(file)
             infile = open(file)
-            header = infile.readline().rstrip().split('\t')
+            header = infile.readline().rstrip().split(separator)
             infile.close()
             for j in range(len(header)):
                 if 'WT.' in header[j]:
@@ -1405,12 +1413,15 @@ def extract_fusion(fusion_file):
     
     L = []
     
+    # determine separator
+    separator = determine_separator(fusion_file)
+    
     infile = open(fusion_file)
-    header = infile.readline().rstrip().split('\t')
+    header = infile.readline().rstrip().split(separator)
     for line in infile:
         line = line.rstrip()
         if line:
-            line = line.split('\t')
+            line = line.split(separator)
             d = {}
             for i in range(len(header)):
                 if 'WT.' in  header[i]:
@@ -1538,10 +1549,11 @@ def concatenate_hmf_fusion_files(data, outputfile):
     
     if fusionfiles:
         concatenated_file = outputfile
-        
+        # determine separator
+        separator = determine_separator(fusionfiles[0])
         # get the fusion file header
         infile = open(fusionfiles[0])
-        header = infile.readline().rstrip().split('\t')
+        header = infile.readline().rstrip().split(separator)
         infile.close()
         # write header to outputfile
         newfile = open(outputfile, 'w')
@@ -1607,70 +1619,69 @@ def expression_samples_to_file(data, outputfile):
     newfile.close()     
 
 
-
-
-
-def extract_expression(gepfile, count):
+def determine_separator(file):
     '''
-    (str, str) -> dict
+    (str) -> str
+    
+    Returns the column separator (comma or tab) by looking up the file extension
+    (.csv or .tsv)
+        
+    Parameters
+    ----------
+    - file (str): File with comma or tab separated columns
+    '''
+
+    # check the file extension
+    file_path = Path(file)
+    if file_path.suffix.lower() == '.tsv':
+        separator = '\t'
+    elif file_path.suffix.lower() == '.csv':
+        separator = ','
+    
+    return separator
+
+
+
+def extract_expression(gepfile, params, count = None):
+    '''
+    (str, dict, str | None) -> dict
     
     Returns a dictionary of gene, fpkm or tpm key, value pairs
     
     Parameters
     ----------
     - gepfile (str): Path to the rsem file with fkpm and tpm counts
-    - count (str): fpkm or tpm
+    - params (dict): Dictionary with parameters extracted from the config
+    - count (str | None): fpkm or tpm
     '''
+
+    separator = determine_separator(gepfile)
     
     # create a dict to store fpkm for each gene
     D = {}
     infile = open(gepfile)
-    header = list(map(lambda x: x.lower(), infile.readline().split('\t')))
+    header = list(map(lambda x: x.lower(), infile.readline().split(separator)))
     for line in infile:
         line = line.rstrip()
         if line != '':
-            line = line.split('\t')
-            gene = line[0]
-            expression = line[header.index(count)]
+            line = line.split(separator)
+            # extract and concatenate fpkm from gep files
+            if params['Workflows']['expression'] == 'rsem':
+                gene = line[0]
+                expression = line[header.index(count)]
+            elif params['Workflows']['expression'] == 'isofox':
+                gene = line[header.index('geneid')]
+                expression = str(float(line[header.index('adjtpm')]))
             assert gene not in D
             D[gene] = expression
     infile.close()
     return D
- 
-   
- 
-def extract_expression_isofox(gepfile):
-    '''
-    (str) -> dict
-    
-    Returns a dictionary of gene, adjusted tpm key, value pairs
-    
-    Parameters
-    ----------
-    - gepfile (str): Path to the gene expression file from isofox
-    '''
-    
-    # create a dict to store fpkm for each gene
-    D = {}
-    infile = open(gepfile)
-    header = infile.readline().rstrip().split(',')
-    for line in infile:
-        line = line.rstrip()
-        if line:
-            line = line.split(',')
-            gene = line[header.index('GeneId')]
-            expression = str(float(line[header.index('AdjTPM')]))
-            assert gene not in D
-            D[gene] = expression
-    infile.close()
-    return D
-    
- 
-    
 
-def collect_expression(expression_files, samples, count):
+
+ 
+def collect_expression(expression_files, samples, params, count = None):
     '''
-    (list, list, str) -> dict
+    (list, list, dict, str | None) -> dict
     
     Returns a dictionary with fpkm or tpm values for all genes and samples with rna data in directory gepdir
     
@@ -1678,8 +1689,9 @@ def collect_expression(expression_files, samples, count):
     ----------
     - expression_files (list): List of rsem files
     - samples (list): Parallel list of samples. 
-    - count (str): fpkm or tpm
-    '''
+    - params (dict): Dictionary with parameters from the config file
+    - count (str | None): fpkm or tpm or None
+     '''
     
     # create a dict to store fpkm or tpm for each gene and sample
     D = {}
@@ -1687,35 +1699,10 @@ def collect_expression(expression_files, samples, count):
         file = expression_files[i]
         sample = samples[i]
         # get the fkpm or tpm for each gene
-        expression = extract_expression(file, count)
+        expression = extract_expression(file, params, count)
         assert sample not in D
         D[sample] = expression
     return D
-
-
-
-def collect_expression_isofox(expression_files, samples):
-    '''
-    (list, str) -> dict
-    
-    Returns a dictionary with fpkm or tpm values for all genes and samples with rna data in directory gepdir
-    
-    Parameters
-    ----------
-    - expression_files (list): List of rsem files
-    - samples (list): Parallel list of samples. 
-    '''
-    
-    D = {}
-    for i in range(len(expression_files)):
-        file = expression_files[i]
-        sample = samples[i]
-        # collect adjusted tpm for each gene
-        expression = extract_expression_isofox(file)
-        assert sample not in D
-        D[sample] = expression
-    return D
-
 
 
 def write_expression_to_file(D, outputfile):
@@ -1750,9 +1737,9 @@ def write_expression_to_file(D, outputfile):
     newfile.close()
     
    
-def concatenate_expression_from_gep_files(data, count, outputfile):
+def concatenate_expression_files(data, params, outputfile, count = None):
     '''
-    (str, str, str) -> None
+    (str, dict, str, str) -> None
     
     Write fpkm or tpm for all genes and samples with rna data to outputfile
     Returns the path to the concatenated file or the empty string if there is no data files    
@@ -1760,8 +1747,9 @@ def concatenate_expression_from_gep_files(data, count, outputfile):
     Parameters
     ----------
     - data (dict): Dictionary with files extracted from the processed map file
-    - count (str): fpkm or tpm
+    - params (dict): Dictionary with parameters extracted from the config file
     - outputfile (str): Path to the outputfile with fpkm or tpm for each sample and gene
+    - count (str | None): fpkm or tpm or None
     '''
     
     # make a list of maf files
@@ -1779,44 +1767,7 @@ def concatenate_expression_from_gep_files(data, count, outputfile):
     if expressionfiles:
         concatenated_file = outputfile
         # extract fpkm or tmp from each file
-        expression = collect_expression(expressionfiles, samples, count)   
-        # write fpkm to outputfile
-        write_expression_to_file(expression, outputfile)
-    else:
-        concatenated_file = ''
-
-    return concatenated_file
-    
-
-def concatenate_expression_from_isofox_files(data, outputfile):
-    '''
-    (str, str) -> None
-    
-    Write adjusted tpm for all genes and samples with rna data to outputfile
-    Returns the path to the concatenated file or the empty string if there is no data files    
-        
-    Parameters
-    ----------
-    - data (dict): Dictionary with files extracted from the processed map file
-    - outputfile (str): Path to the outputfile with fpkm or tpm for each sample and gene
-    '''
-    
-    # make a list of maf files
-    expressionfiles = []
-    # make a parallel list of samples
-    samples = []
-    
-    for donor in data:
-        for sample in data[donor]:
-            file = data[donor][sample]['expression']
-            if file != 'NA' and os.path.isfile(file):
-                expressionfiles.append(file)
-                samples.append(sample)
-    
-    if expressionfiles:
-        concatenated_file = outputfile
-        # extract adjusted tmp from each gene and each sample
-        expression = collect_expression_isofox(expressionfiles, samples)
+        expression = collect_expression(expressionfiles, samples, params, count)   
         # write fpkm to outputfile
         write_expression_to_file(expression, outputfile)
     else:
@@ -3507,14 +3458,18 @@ def convert_linx_to_fusion(linx_file, sample, seq_center, entrez_genes):
     
     L = []   
 
+    separator = determine_separator(linx_file)
+
     infile = open(linx_file)
-    linx_header = infile.readline().rstrip().split('\t')
+    linx_header = infile.readline().rstrip().split(separator)
+    linx_header = list(map(lambda x: x.lower(), linx_header))
+        
     for line in infile:
         line = line.rstrip()
         if line:
-            line = line.split('\t')
-            site1_hugo_symbol = line[linx_header.index('geneStart')]
-            site2_hugo_symbol = line[linx_header.index('geneEnd')]
+            line = line.split(separator)
+            fusion_name = line[linx_header.index('name')]
+            site1_hugo_symbol, site2_hugo_symbol = fusion_name.split('_')
             if site1_hugo_symbol in entrez_genes:
                 site1_entrez_geneid = entrez_genes[site1_hugo_symbol]
             else:
@@ -3523,16 +3478,18 @@ def convert_linx_to_fusion(linx_file, sample, seq_center, entrez_genes):
                 site2_entrez_geneid = entrez_genes[site2_hugo_symbol]
             else:
                 site2_entrez_geneid = 'NA'
+            
             SV_status = 'SOMATIC'
             center = seq_center
-            event_info = site1_hugo_symbol + '_' + site2_hugo_symbol              
+            event_info = fusion_name              
             DNA_support = 'yes'
             RNA_support = 'no'
             method = 'linx'
-            phased = line[linx_header.index('phased')]
-            if phased == 'OUT_OF_FRAME':
+            
+            phased = line[linx_header.index('phased')].lower()
+            if phased == 'out_of_frame':
                 site2_effect_on_frame = 'Out-of-frame'
-            elif phased == 'INFRAME':
+            elif phased == 'inframe':
                 site2_effect_on_frame = 'In_frame'
             # find examples of frameshit to check annotation
             elif 'frame' in phased.lower() and 'shift' in phased.lower():
@@ -3569,38 +3526,41 @@ def convert_isofox_to_fusion(isofox_file, sample, seq_center, entrez_genes):
     
     L = []   
 
+    separator = determine_separator(isofox_file)
+
     infile = open(isofox_file)
-    isofox_header = infile.readline().rstrip().split(',')
+    isofox_header = infile.readline().rstrip().split(separator)
+    isofox_header = list(map(lambda x: x.lower(), isofox_header))
+        
     for line in infile:
         line = line.rstrip()
         if line:
-            line = line.split(',')
-            valid = line[isofox_header.index('Valid')]
-            if valid == 'true':
-                site1_hugo_symbol = line[isofox_header.index('GeneNameUp')]
-                site2_hugo_symbol = line[isofox_header.index('GeneNameDown')]
-                if site1_hugo_symbol in entrez_genes:
-                    site1_entrez_geneid = entrez_genes[site1_hugo_symbol]
-                else:
-                    site1_entrez_geneid = 'NA'
-                if site2_hugo_symbol in entrez_genes:
-                    site2_entrez_geneid = entrez_genes[site2_hugo_symbol]
-                else:
-                    site2_entrez_geneid = 'NA'
-                SV_status = 'SOMATIC'
-                center = seq_center
-                event_info = site1_hugo_symbol + '_' + site2_hugo_symbol              
-                DNA_support = 'no'
-                RNA_support = 'yes'
-                method = 'isofox'
-                site2_effect_on_frame = 'Frameshift'
-                fusion_status = 'unknown'
+            line = line.split(separator)
+            site1_hugo_symbol = line[isofox_header.index('genenameup')]
+            site2_hugo_symbol = line[isofox_header.index('genenamedown')]
+            if site1_hugo_symbol in entrez_genes:
+                site1_entrez_geneid = entrez_genes[site1_hugo_symbol]
+            else:
+                site1_entrez_geneid = 'NA'
+            if site2_hugo_symbol in entrez_genes:
+                site2_entrez_geneid = entrez_genes[site2_hugo_symbol]
+            else:
+                site2_entrez_geneid = 'NA'
                 
-                fusion = [sample, site1_hugo_symbol, site1_entrez_geneid,
+            SV_status = 'SOMATIC'
+            center = seq_center
+            event_info = site1_hugo_symbol + '_' + site2_hugo_symbol              
+            DNA_support = 'no'
+            RNA_support = 'yes'
+            method = 'isofox'
+            site2_effect_on_frame = 'Frameshift'
+            fusion_status = 'unknown'
+                
+            fusion = [sample, site1_hugo_symbol, site1_entrez_geneid,
                          site2_hugo_symbol, site2_entrez_geneid, SV_status,
                          center, event_info, DNA_support, RNA_support, method,
                          site2_effect_on_frame, fusion_status]
-                L.append(fusion)
+            L.append(fusion)
         
     infile.close()
         
@@ -3945,9 +3905,9 @@ def make_import_folder(args):
     if params['Workflows']['expression'] == 'rsem':
         count = params['Options']['count']
         assert count in ['fpkm', 'tpm']
-        gepfile = concatenate_expression_from_gep_files(data, count, os.path.join(gepdir, 'input.expression.txt'))
     elif params['Workflows']['expression'] == 'isofox':
-        gepfile = concatenate_expression_from_isofox_files(data, os.path.join(gepdir, 'input.expression.txt'))
+        count = None
+    gepfile = concatenate_expression_files(data, params, os.path.join(gepdir, 'input.expression.txt'), count)
     print('concatenated data files')
 
     # filter maf files and write metadata
