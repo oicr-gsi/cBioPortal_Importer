@@ -1842,7 +1842,7 @@ def concatenate_maf_files(data, outputfile):
             infile = gzip.open(file, 'rt')
             # skip header
             for line in infile:
-                if 'version' not in line and 'Hugo_Symbol' not in line:
+                if not line.startswith('#') and not line.startswith('Hugo_Symbol'):
                     if line.rstrip() != '':
                         line = line.split('\t')
                         # replace column 'Tumor_Sample_Barcode' with sample name
