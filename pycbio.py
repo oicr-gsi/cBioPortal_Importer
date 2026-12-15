@@ -2056,12 +2056,12 @@ def remove_indels(maffile, outputfile, removedfile):
         total += 1
         line = line.rstrip()
         if line != '':
+            line = line.split('\t')
             if line[header.index('Variant_Type')] not in ['DEL', 'INS']:
                 # record mutations without indels and update counter
                 newfile.write('\t'.join(line) + '\n')
                 kept += 1
             else:
-                line = line.split('\t') 
                 removal_reason = 'INDEL; ' + line[var_c]
                 filtered_out_list.append({"hugo_symbol": line[h_s], "reason": f"{removal_reason}", "variant_type": line[var_t], "chr": line[chr_n], "start_pos": line[s_p], "end_pos": line[e_p], "ref_allel": line[ref_a], "tumor_bar": line[tum_bar]})
 
