@@ -786,6 +786,10 @@ def write_meta_clinical(cbio_import_dir, project_name, data_type):
     newfile.write('\n'.join(L) + '\n')
     newfile.close()
     
+    
+  
+    
+    
 
 def check_genome_version(mapfile, genome):
     '''
@@ -806,11 +810,13 @@ def check_genome_version(mapfile, genome):
     if mafs:
         for i in mafs:
             # grab genome column in maf. skipping header and commented lines
+            header = get_maf_header(i)
+            header = header.split('\t')
             infile = gzip.open(i, 'rt')
             for line in infile:
-                if not line.startswith('#') and 'Hugo_Symbol' not in line:
+                if not line.startswith('#') and not line.startswith('Hugo_Symbol'):
                     line = line.rstrip().split('\t')
-                    L.add(line[3])              
+                    L.add(line[header.index('NCBI_Build')])              
             infile.close()
     
     # convert genome identifier
