@@ -786,6 +786,10 @@ def write_meta_clinical(cbio_import_dir, project_name, data_type):
     newfile.write('\n'.join(L) + '\n')
     newfile.close()
     
+    
+  
+    
+    
 
 def check_genome_version(mapfile, genome):
     '''
@@ -806,11 +810,13 @@ def check_genome_version(mapfile, genome):
     if mafs:
         for i in mafs:
             # grab genome column in maf. skipping header and commented lines
+            header = get_maf_header(i)
+            header = header.split('\t')
             infile = gzip.open(i, 'rt')
             for line in infile:
-                if not line.startswith('#') and 'Hugo_Symbol' not in line:
+                if not line.startswith('#') and not line.startswith('Hugo_Symbol'):
                     line = line.rstrip().split('\t')
-                    L.add(line[3])              
+                    L.add(line[header.index('NCBI_Build')])              
             infile.close()
     
     # convert genome identifier
@@ -1836,7 +1842,7 @@ def concatenate_maf_files(data, outputfile):
             infile = gzip.open(file, 'rt')
             # skip header
             for line in infile:
-                if 'version' not in line and 'Hugo_Symbol' not in line:
+                if not line.startswith('#') and not line.startswith('Hugo_Symbol'):
                     if line.rstrip() != '':
                         line = line.split('\t')
                         # replace column 'Tumor_Sample_Barcode' with sample name
@@ -1932,6 +1938,8 @@ def filter_mutations(maffile, outputfile, depth_filter, alt_freq_filter, gnomAD_
     var_t=header.index('Variant_Type')
     tum_bar=header.index('Tumor_Sample_Barcode')
     tum_al=header.index('Allele')
+    exclude_mut = header.index('FILTER')
+
 
     filtered_out_list = []
 
@@ -1942,59 +1950,59 @@ def filter_mutations(maffile, outputfile, depth_filter, alt_freq_filter, gnomAD_
         line = line.rstrip('\n')
         newline = ''
         if line != '':
-            # check that mutation is valid and that excuded fields are not recorded
-            mutations = [i in line for i in valid_mutations]     
-            non_valid = [i in line for i in exclude] 
-            if any(mutations) and not any(non_valid):
-                # apply filters to mutations
-                line = line.split('\t')
-                # filter based on depth
-                if int(line[header.index('t_depth')]) >= depth_filter:
+            line = line.split('\t')
+            if line[exclude_mut] not in exclude:
+                if line[var_c] in valid_mutations:
+                    # apply filters to mutations
                     # check that mutation has supporting read counts
                     if line[header.index('t_alt_count')] and line[header.index('t_depth')]:
-                        # filter based on ratio t_alt_count / t_depth
-                        if int(line[header.index('t_alt_count')]) / int(line[header.index('t_depth')]) >= alt_freq_filter:
-                            #start
-                            if not (line[var_c] == "5'Flank" and line[h_s] != "TERT"):
-                                # filter based on Matched_Norm_Sample_Barcode
-                                if line[header.index('Matched_Norm_Sample_Barcode')] == "unmatched":
-                                    # check gnomAD_AF. field may be blank, check if value recorded
-                                    try:
-                                        float(line[header.index('gnomAD_AF')])
-                                    except:
-                                        # check if variants are kept or not
-                                        if keep_variants:
-                                            # variants are kept anyway when gnomAD_AF is not defined
-                                            newline = line
-                                            kept += 1
+                        # filter based on depth
+                        if int(line[header.index('t_depth')]) >= depth_filter:
+                            # filter based on ratio t_alt_count / t_depth
+                            if int(line[header.index('t_alt_count')]) / int(line[header.index('t_depth')]) >= alt_freq_filter:
+                                #start
+                                if not (line[var_c] == "5'Flank" and line[h_s] != "TERT"):
+                                    # filter based on Matched_Norm_Sample_Barcode
+                                    if line[header.index('Matched_Norm_Sample_Barcode')] == "unmatched":
+                                        # check gnomAD_AF. field may be blank, check if value recorded
+                                        try:
+                                            float(line[header.index('gnomAD_AF')])
+                                        except:
+                                            # check if variants are kept or not
+                                            if keep_variants:
+                                                # variants are kept anyway when gnomAD_AF is not defined
+                                                newline = line
+                                                kept += 1
+                                            else:
+                                                # no value for gnomAD_AF, do not keep mutation
+                                                newline = ''
+                                                filtered_out_list.append({"hugo_symbol": line[h_s], "reason": "gnomAD_AF has no value & unmatched barcode", "variant_type": line[var_t], "chr": line[chr_n], "start_pos": line[s_p], "end_pos": line[e_p], "ref_allel": line[ref_a], "tumor_bar": line[tum_bar]})
                                         else:
-                                            # no value for gnomAD_AF, do not keep mutation
-                                            newline = ''
-                                            filtered_out_list.append({"hugo_symbol": line[h_s], "reason": "gnomAD_AF has no value & unmatched barcode", "variant_type": line[var_t], "chr": line[chr_n], "start_pos": line[s_p], "end_pos": line[e_p], "ref_allel": line[ref_a], "tumor_bar": line[tum_bar]})
+                                            # compare gnomAD_AF to folder
+                                            if float(line[header.index('gnomAD_AF')]) < gnomAD_AF_filter:
+                                                newline = line
+                                                kept += 1
+                                            else:
+                                                filtered_out_list.append({"hugo_symbol": line[h_s], "reason": "gnomAD_AF value to larger & unmatched barcode", "variant_type": line[var_t], "chr": line[chr_n], "start_pos": line[s_p], "end_pos": line[e_p], "ref_allel": line[ref_a], "tumor_bar": line[tum_bar]})
                                     else:
-                                        # compare gnomAD_AF to folder
-                                        if float(line[header.index('gnomAD_AF')]) < gnomAD_AF_filter:
-                                            newline = line
-                                            kept += 1
-                                        else:
-                                            filtered_out_list.append({"hugo_symbol": line[h_s], "reason": "gnomAD_AF value to larger & unmatched barcode", "variant_type": line[var_t], "chr": line[chr_n], "start_pos": line[s_p], "end_pos": line[e_p], "ref_allel": line[ref_a], "tumor_bar": line[tum_bar]})
+                                        newline = line
+                                        kept += 1
                                 else:
-                                    newline = line
-                                    kept += 1
+                                    filtered_out_list.append({"hugo_symbol": line[h_s], "reason": "Hugo symbol and variant class error", "variant_type": line[var_t], "chr": line[chr_n], "start_pos": line[s_p], "end_pos": line[e_p], "ref_allel": line[ref_a], "tumor_bar": line[tum_bar]})
+                                #end
                             else:
-                                filtered_out_list.append({"hugo_symbol": line[h_s], "reason": "Hugo symbol and variant class error", "variant_type": line[var_t], "chr": line[chr_n], "start_pos": line[s_p], "end_pos": line[e_p], "ref_allel": line[ref_a], "tumor_bar": line[tum_bar]})
-                            #end
+                                filtered_out_list.append({"hugo_symbol": line[h_s], "reason": "t_alt_count / t_depth", "variant_type": line[var_t], "chr": line[chr_n], "start_pos": line[s_p], "end_pos": line[e_p], "ref_allel": line[ref_a], "tumor_bar": line[tum_bar]})
                         else:
-                            filtered_out_list.append({"hugo_symbol": line[h_s], "reason": "t_alt_count / t_depth", "variant_type": line[var_t], "chr": line[chr_n], "start_pos": line[s_p], "end_pos": line[e_p], "ref_allel": line[ref_a], "tumor_bar": line[tum_bar]})
+                            filtered_out_list.append({"hugo_symbol": line[h_s], "reason": "Depth to small", "variant_type": line[var_t], "chr": line[chr_n], "start_pos": line[s_p], "end_pos": line[e_p], "ref_allel": line[ref_a], "tumor_bar": line[tum_bar]})
                     else:
                         # discard mutations without supporting read count
                         newline = ''
                         filtered_out_list.append({"hugo_symbol": line[h_s], "reason": "unsupported read count", "variant_type": line[var_t], "chr": line[chr_n], "start_pos": line[s_p], "end_pos": line[e_p], "ref_allel": line[ref_a], "tumor_bar": line[tum_bar]})
                 else:
-                    filtered_out_list.append({"hugo_symbol": line[h_s], "reason": "Depth to small", "variant_type": line[var_t], "chr": line[chr_n], "start_pos": line[s_p], "end_pos": line[e_p], "ref_allel": line[ref_a], "tumor_bar": line[tum_bar]})
+                    removal_reason = 'non valid mutation; ' + line[var_c]
+                    filtered_out_list.append({"hugo_symbol": line[h_s], "reason": f"{removal_reason}", "variant_type": line[var_t], "chr": line[chr_n], "start_pos": line[s_p], "end_pos": line[e_p], "ref_allel": line[ref_a], "tumor_bar": line[tum_bar]})
             else:
-                line = line.split('\t')
-                removal_reason = 'non valid mutation; ' + line[var_c]
+                removal_reason = 'excluded mutation; ' + line[var_c] + ': ({0})'.format(line[exclude_mut])
                 filtered_out_list.append({"hugo_symbol": line[h_s], "reason": f"{removal_reason}", "variant_type": line[var_t], "chr": line[chr_n], "start_pos": line[s_p], "end_pos": line[e_p], "ref_allel": line[ref_a], "tumor_bar": line[tum_bar]})
             if newline:
                 newfile.write('\t'.join(newline) + '\n')
@@ -2050,12 +2058,12 @@ def remove_indels(maffile, outputfile, removedfile):
         total += 1
         line = line.rstrip()
         if line != '':
+            line = line.split('\t')
             if line[header.index('Variant_Type')] not in ['DEL', 'INS']:
                 # record mutations without indels and update counter
                 newfile.write('\t'.join(line) + '\n')
                 kept += 1
             else:
-                line = line.split('\t') 
                 removal_reason = 'INDEL; ' + line[var_c]
                 filtered_out_list.append({"hugo_symbol": line[h_s], "reason": f"{removal_reason}", "variant_type": line[var_t], "chr": line[chr_n], "start_pos": line[s_p], "end_pos": line[e_p], "ref_allel": line[ref_a], "tumor_bar": line[tum_bar]})
 
